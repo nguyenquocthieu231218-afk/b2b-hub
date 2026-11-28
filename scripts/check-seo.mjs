@@ -201,6 +201,10 @@ for (const url of urls) {
     assert.match(html, /data-cash-shock-callout/, `${url.pathname}: month-one cash shock callout missing`);
     assert.match(html, /data-outlay-delta/, `${url.pathname}: total-outlay delta summary missing`);
     assert.match(html, /data-stacked-tco-chart/, `${url.pathname}: stacked TCO chart missing`);
+    const chartTitles = [...html.matchAll(/<title id="([^"]+-chart-title)">([^<]+)<\/title>/g)];
+    assert.equal(chartTitles.length, 2, `${url.pathname}: screen and print charts need server-rendered accessible titles`);
+    assert.equal(new Set(chartTitles.map(([, id]) => id)).size, 2, `${url.pathname}: chart title IDs must be unique`);
+    assert(chartTitles.every(([, , text]) => text.includes('held refundable cash')), `${url.pathname}: chart title must describe refundable cash`);
     assert(plainText(html).includes('12 months') && plainText(html).includes('24 months'), `${url.pathname}: calculation horizon controls missing`);
     const application = jsonLd(html).find((data) => data['@type'] === 'WebApplication');
     assert(application, `${url.pathname}: audited calculator WebApplication schema missing`);

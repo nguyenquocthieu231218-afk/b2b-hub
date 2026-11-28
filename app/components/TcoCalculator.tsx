@@ -275,10 +275,12 @@ function StackedCostChart({
   config,
   estimates,
   durationMonths,
+  idSuffix = 'screen',
 }: {
   config: TcoComparisonConfig;
   estimates: Record<string, VendorEstimate>;
   durationMonths: DurationMonths;
+  idSuffix?: 'screen' | 'print';
 }) {
   const chartData = config.vendors.map((vendor) => ({
     vendor,
@@ -298,9 +300,9 @@ function StackedCostChart({
         <p className="mt-2 text-sm leading-relaxed text-slate-400">The warning segment combines deposits, FX, implementation, base-platform charges, add-ons, and renewal uplift not captured by the advertised recurring baseline.</p>
       </figcaption>
 
-      <svg viewBox="0 0 360 345" role="img" aria-labelledby={`${config.slug}-chart-title ${config.slug}-chart-description`} className="mx-auto mt-5 h-auto w-full max-w-3xl overflow-visible">
-        <title id={`${config.slug}-chart-title`}>{config.title} advertised base fee and hidden cash outlay over {durationMonths} months</title>
-        <desc id={`${config.slug}-chart-description`}>Two stacked bars compare the advertised recurring baseline with deposits, foreign exchange costs, platform fees, add-ons, implementation, and renewal effects.</desc>
+      <svg viewBox="0 0 360 345" role="img" aria-labelledby={`${config.slug}-${idSuffix}-chart-title ${config.slug}-${idSuffix}-chart-description`} className="mx-auto mt-5 h-auto w-full max-w-3xl overflow-visible">
+        <title id={`${config.slug}-${idSuffix}-chart-title`}>{`${config.title}: service charges and held refundable cash over ${durationMonths} months`}</title>
+        <desc id={`${config.slug}-${idSuffix}-chart-description`}>Two stacked bars compare the advertised recurring baseline with deposits, foreign exchange costs, platform fees, add-ons, implementation, and renewal effects.</desc>
         <line x1="30" x2="330" y1={plotBottom} y2={plotBottom} stroke="#334155" strokeWidth="1" />
         {chartData.map(({ vendor, advertised, hiddenOutlay, totalCash }, index) => {
           const totalHeight = (totalCash / maxTotal) * plotHeight;
@@ -391,7 +393,7 @@ function CfoPrintReport({
       </dl>
 
       <div data-cfo-print-grid>
-        <StackedCostChart config={config} estimates={estimates} durationMonths={durationMonths} />
+        <StackedCostChart config={config} estimates={estimates} durationMonths={durationMonths} idSuffix="print" />
         <section data-cfo-print-costs aria-labelledby={`${config.slug}-print-cost-table`}>
           <h2 id={`${config.slug}-print-cost-table`}>Detailed cost comparison</h2>
           <p>{config.vendors.map((vendor) => `${vendor.name} Month-1 Cash Outlay: ${currency.format(monthOneCashRequired(workforce, vendor, vendorScenarios[vendor.id], estimates[vendor.id]))}`).join("; ")}</p>

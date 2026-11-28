@@ -9,6 +9,8 @@ Both `TcoCalculator.tsx` and `EorCostCalculator.tsx` already excluded refundable
 
 TCO's chart, export and pinned baseline included the held deposit as gross cash exposure. That arithmetic was intentional, but labels such as “Total Outlay” and “Peak cash need” could be mistaken for net lifecycle cost or a peak bank balance. EOR lacked a visible month-one output and a way to replace its salary-based deposit proxy with an exact quoted total.
 
+Browser verification also exposed an existing React hydration error: the SVG chart title supplied multiple JSX text children instead of one string. Titles now use a single string, with unique screen/print accessibility IDs. The SEO check verifies those server-rendered accessible titles.
+
 Existing service, FX, setup, waiver, renewal and default-deposit formulas are preserved in extracted pure modules. EOR adds an optional quoted deposit override and an additive month-one output; leaving the override unset preserves the original proxy.
 
 ## Manual cases
