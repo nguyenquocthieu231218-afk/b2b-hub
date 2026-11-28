@@ -37,13 +37,15 @@ export default function ComparisonAnalytics({ path, className, children }: { pat
       const target = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a') : null;
       if (!target || !root.contains(target)) return;
       const tracking = target.dataset.track;
-      if (!tracking && !/^https?:\/\//.test(target.href)) return;
+      const destination = new URL(target.href);
+      if (!tracking && destination.origin === window.location.origin) return;
+      if (!/^https?:$/.test(destination.protocol)) return;
       const isMeasuredVendorClick = tracking === 'affiliate-cta' && target.pathname.startsWith('/go/');
       record({
         event: isMeasuredVendorClick ? 'outbound_vendor_click' : tracking === 'affiliate-cta' ? 'cta_click' : tracking === 'quick-verdict-jump' ? 'quick_verdict_jump' : 'outbound_link_click',
         path,
         label: target.textContent?.trim().slice(0, 120) || 'link',
-        destination: target.href,
+        destination: `${destination.origin}${destination.pathname}${tracking === 'quick-verdict-jump' ? destination.hash : ''}`,
         vendor: target.dataset.vendor ?? '',
       });
     };

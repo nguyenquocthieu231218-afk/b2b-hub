@@ -7,7 +7,8 @@ import ComparisonAnalytics from '../../components/ComparisonAnalytics';
 import JsonLd from '../../components/JsonLd';
 import TableOfContents from '../../components/TableOfContents';
 import { getArticleContent, getComparisonContext } from '@/lib/article-content';
-import { getAffiliateCtaHref, getAffiliateLink } from '@/lib/affiliate-links';
+import { getAffiliateCtaHref, getAffiliateLink, getAffiliateLinkRel } from '@/lib/affiliate-links';
+import AffiliateDisclosure from '@/app/components/AffiliateDisclosure';
 import { getComparisonCro, type ComparisonFaq } from '@/lib/comparison-cro';
 import { SITE_NAME, SITE_URL } from '@/lib/site';
 import { linksToEorCalculator } from '@/lib/audited-tools';
@@ -49,7 +50,7 @@ function normalizeOutboundLinks(nodes: ReactNode): ReactNode {
     if (node.type === 'a' && typeof node.props.href === 'string' && /^https?:\/\//.test(node.props.href)) {
       return cloneElement(node, {
         target: '_blank',
-        rel: 'nofollow sponsored noopener noreferrer',
+        rel: 'nofollow noopener noreferrer',
         'data-track': node.props['data-track'] ?? 'outbound-source',
       }, children);
     }
@@ -123,13 +124,13 @@ export default function ComparisonLayout({
     },
   ] : [];
   const quickVerdict = cro && productA && productB ? (
-    <section key="quick-verdict" aria-labelledby="quick-verdict" className="border-b border-slate-800 py-8">
+    <section key="quick-verdict" aria-labelledby="quick-verdict" className={isAuditedCalculator ? 'mt-6 min-w-0 rounded-xl border border-emerald-300/25 bg-emerald-300/5 p-4 sm:p-5' : 'border-b border-slate-800 py-8'}>
       <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-300">TL;DR / Quick verdict</p>
-      <h2 id="quick-verdict" className="mt-2 text-2xl font-bold text-white">Budget gates before approval</h2>
+      <h2 id="quick-verdict" className="mt-2 text-2xl font-bold text-white">{isAuditedCalculator ? 'Quick Verdict' : 'Budget gates before approval'}</h2>
       {cro.verdictBullets ? (
         <ul className="mt-5 grid gap-3 text-slate-200">
           {cro.verdictBullets.map((bullet) => (
-            <li key={bullet} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 leading-relaxed before:mr-3 before:text-emerald-300 before:content-['•']">{bullet}</li>
+            <li key={bullet} className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-sm leading-relaxed">{bullet}</li>
           ))}
         </ul>
       ) : (
@@ -144,8 +145,8 @@ export default function ComparisonLayout({
           </article>
         </div>
       )}
-      <a href={`#${cro.tableAnchor}`} data-track="quick-verdict-jump" className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-white focus:outline-none focus:ring-2 focus:ring-blue-300">
-        {cro.verdictBullets ? 'Open the 12- and 24-month cost model' : 'Jump to the detailed comparison'} <span aria-hidden="true" className="ml-2">↓</span>
+      <a href={`#${isAuditedCalculator ? `${comparison?.href.slice(1)}-interactive-tco` : cro.tableAnchor}`} data-track="quick-verdict-jump" className="mt-5 inline-flex min-h-11 max-w-full items-center justify-center rounded-lg bg-slate-100 px-4 py-2.5 text-center text-sm font-bold text-slate-950 transition-colors hover:bg-white focus:outline-none focus:ring-2 focus:ring-blue-300">
+        {isAuditedCalculator ? 'Open the interactive TCO calculator' : 'Jump to the detailed comparison'}
       </a>
     </section>
   ) : null;
@@ -330,16 +331,17 @@ export default function ComparisonLayout({
 
           <div className="mt-8 grid gap-3 border-t border-slate-800 pt-6 sm:flex sm:flex-wrap">
             {productA?.href && (
-              <a href={productA.href} target="_blank" rel="sponsored nofollow noopener" data-track="affiliate-cta" data-vendor={tool1} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-300">
+              <a href={productA.href} target="_blank" rel={getAffiliateLinkRel(tool1)} data-track="affiliate-cta" data-vendor={tool1} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-300">
                 Visit {productA.name} official site
               </a>
             )}
             {productB?.href && (
-              <a href={productB.href} target="_blank" rel="sponsored nofollow noopener" data-track="affiliate-cta" data-vendor={tool2} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300">
+              <a href={productB.href} target="_blank" rel={getAffiliateLinkRel(tool2)} data-track="affiliate-cta" data-vendor={tool2} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300">
                 Visit {productB.name} official site
               </a>
             )}
           </div>
+          <AffiliateDisclosure vendors={[tool1, tool2]} />
         </ComparisonAnalytics>
 
         {showEorCalculator && (

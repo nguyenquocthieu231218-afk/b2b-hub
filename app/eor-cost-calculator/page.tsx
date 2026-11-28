@@ -5,12 +5,13 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import ComparisonAnalytics from '@/components/ComparisonAnalytics';
 import JsonLd from '@/components/JsonLd';
 import EorCostCalculator from '@/app/components/EorCostCalculator';
+import AffiliateDisclosure from '@/app/components/AffiliateDisclosure';
 import { auditedToolMetadata } from '@/lib/seo';
 import { eorCostCalculatorConfig } from '@/lib/eor-cost-calculator';
 import { eorCalculatorComparisonPaths } from '@/lib/audited-tools';
 import { comparisons } from '@/lib/comparisons';
 import { SITE_NAME, SITE_URL } from '@/lib/site';
-import { getAffiliateCtaHref, getAffiliateLink } from '@/lib/affiliate-links';
+import { getAffiliateCtaHref, getAffiliateLink, getAffiliateLinkRel } from '@/lib/affiliate-links';
 
 const path = '/eor-cost-calculator';
 const canonicalUrl = `${SITE_URL}${path}`;
@@ -46,7 +47,7 @@ const relatedComparisons = eorCalculatorComparisonPaths.map((href) => {
 const sourceLinkClass = 'font-medium text-blue-300 underline decoration-blue-400/50 underline-offset-4 hover:text-blue-200';
 const outboundProps = {
   target: '_blank',
-  rel: 'nofollow sponsored noopener noreferrer',
+  rel: 'nofollow noopener noreferrer',
   'data-track': 'outbound-source',
 } as const;
 const eorVendorCtas = ['deel', 'remote', 'oyster'] as const;
@@ -126,7 +127,7 @@ export default function EorCostCalculatorPage() {
                     key={vendor}
                     href={getAffiliateCtaHref(vendor, path, true)}
                     target="_blank"
-                    rel="sponsored nofollow noopener"
+                    rel={getAffiliateLinkRel(vendor)}
                     data-track="affiliate-cta"
                     data-vendor={vendor}
                     className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:border-slate-500 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-300"
@@ -135,6 +136,7 @@ export default function EorCostCalculatorPage() {
                   </a>
                 ))}
               </div>
+              <AffiliateDisclosure vendors={eorVendorCtas} />
             </section>
 
             <section aria-labelledby="hr-payroll-research" className="border-b border-slate-800 py-10">

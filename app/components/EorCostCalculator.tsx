@@ -1,22 +1,11 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { trackAnalyticsEvent } from '@/lib/analytics';
+import { useCalculatorAnalytics } from '@/app/components/useCalculatorAnalytics';
+import CalculatorFinancialSummary from '@/app/components/CalculatorFinancialSummary';
+import CalculatorAssumptions from '@/app/components/CalculatorAssumptions';
+import { estimateVendor, type CalculatorInputs, type VendorEstimate } from '@/lib/eor-cost-calculations';
 import type { EorCostCalculatorConfig, EorCostVendorConfig } from '@/lib/eor-cost-calculator';
-
-type CalculatorInputs = EorCostCalculatorConfig['defaultInputs'];
-
-type VendorEstimate = {
-  managementMonthly: number;
-  management12: number;
-  management24: number;
-  fxMonthly: number;
-  fx12: number;
-  fx24: number;
-  service12: number;
-  service24: number;
-  refundableDeposit: number;
-};
 
 const currency = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -58,40 +47,19 @@ function NumberField({
   );
 }
 
-function estimateVendor(inputs: CalculatorInputs, vendor: EorCostVendorConfig): VendorEstimate {
-  const managementMonthly = (
-    inputs.eorEmployees * vendor.eorMonthlyFee
-    + inputs.contractors * vendor.contractorMonthlyFee
-  );
-  const fxMonthly = inputs.eorEmployees * inputs.averageMonthlySalary * (inputs.fxSpreadPercent / 100);
-  const depositBase = vendor.depositModel === 'salary-plus-fee'
-    ? inputs.averageMonthlySalary + vendor.eorMonthlyFee
-    : inputs.averageMonthlySalary;
-  const refundableDeposit = inputs.eorEmployees * depositBase;
-
-  return {
-    managementMonthly,
-    management12: managementMonthly * 12,
-    management24: managementMonthly * 24,
-    fxMonthly,
-    fx12: fxMonthly * 12,
-    fx24: fxMonthly * 24,
-    service12: (managementMonthly + fxMonthly) * 12,
-    service24: (managementMonthly + fxMonthly) * 24,
-    refundableDeposit,
-  };
-}
-
 export default function EorCostCalculator({ config }: { config: EorCostCalculatorConfig }) {
+  const analytics = useCalculatorAnalytics('eor', '/eor-cost-calculator');
+  const [depositOverrides, setDepositOverrides] = useState<Partial<Record<EorCostVendorConfig['id'], number>>>({});
   const [inputs, setInputs] = useState<CalculatorInputs>(config.defaultInputs);
   const [copyStatus, setCopyStatus] = useState('');
 
   const estimates = useMemo(() => Object.fromEntries(config.vendors.map((vendor) => [
     vendor.id,
-    estimateVendor(inputs, vendor),
-  ])) as Record<EorCostVendorConfig['id'], VendorEstimate>, [config.vendors, inputs]);
+    estimateVendor(inputs, vendor, depositOverrides[vendor.id]),
+  ])) as Record<EorCostVendorConfig['id'], VendorEstimate>, [config.vendors, inputs, depositOverrides]);
 
   const updateInput = (key: keyof CalculatorInputs, value: number) => {
+    analytics.change(key, inputs[key], value);
     setInputs((current) => ({ ...current, [key]: value }));
     setCopyStatus('');
   };
@@ -99,7 +67,7 @@ export default function EorCostCalculator({ config }: { config: EorCostCalculato
   const copySlackSummary = async () => {
     const vendorLines = config.vendors.map((vendor) => {
       const estimate = estimates[vendor.id];
-      return `*${vendor.name}*: 12 mo ${currency.format(estimate.service12)} · 24 mo ${currency.format(estimate.service24)} · refundable deposit proxy ${currency.format(estimate.refundableDeposit)}`;
+      return `*${vendor.name}*: 12 mo ${currency.format(estimate.service12)} · 24 mo ${currency.format(estimate.service24)} · refundable security deposit ${currency.format(estimate.refundableDeposit)} | Month-1 Cash Outlay ${currency.format(estimate.monthOneCash)}`;
     });
     const summary = [
       '*EOR cost baseline — Deel vs Remote vs Oyster*',
@@ -112,7 +80,7 @@ export default function EorCostCalculator({ config }: { config: EorCostCalculato
     try {
       await navigator.clipboard.writeText(summary);
       setCopyStatus('Slack summary copied.');
-      trackAnalyticsEvent({ event: 'calculator_copy', path: '/eor-cost-calculator', format: 'slack' });
+      analytics.action('calculator_copy', { format: 'slack' });
     } catch {
       setCopyStatus('Copy failed. Select the figures from the table instead.');
     }
@@ -120,6 +88,7 @@ export default function EorCostCalculator({ config }: { config: EorCostCalculato
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6" data-eor-cost-calculator>
+      <CalculatorAssumptions sourceCheckedAt={config.sourceCheckedAt} />
       <aside className="rounded-xl border border-amber-400/25 bg-amber-400/5 p-5 text-sm leading-relaxed text-amber-100">
         <strong>Audit boundary:</strong> This model compares public starting management fees and applies one user-selected FX sensitivity to EOR gross salary. It excludes wages, employer taxes, benefits, statutory termination costs, country pass-through charges, and negotiated discounts. Refundable security cash is shown separately from service expense.
       </aside>
@@ -139,13 +108,22 @@ export default function EorCostCalculator({ config }: { config: EorCostCalculato
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-300">Normalized output</p>
-            <h2 id="eor-calculator-results" className="mt-2 text-2xl font-bold text-white">12- and 24-month service cost</h2>
+            <h2 id="eor-calculator-results" className="mt-2 text-2xl font-bold text-white">Projected 12–24 Month Cost</h2>
           </div>
           <button type="button" onClick={copySlackSummary} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-white focus:outline-none focus:ring-2 focus:ring-blue-300">
             Copy Slack summary
           </button>
         </div>
         <p className="mt-3 min-h-5 text-sm text-emerald-300" aria-live="polite">{copyStatus}</p>
+
+        <div className="mt-5 grid min-w-0 gap-4 lg:grid-cols-3">
+          {config.vendors.map((vendor) => (
+            <CalculatorFinancialSummary key={vendor.id} vendor={vendor.name}
+              projectedCost={estimates[vendor.id].service12} projected24={estimates[vendor.id].service24}
+              refundableDeposit={estimates[vendor.id].refundableDeposit} monthOneCash={estimates[vendor.id].monthOneCash} />
+          ))}
+        </div>
+        <p className="mt-4 text-sm leading-relaxed text-slate-400">Service-only projection: wages, employer taxes, benefits, setup and offboarding costs are excluded. Month-1 Cash Outlay includes one month of modeled fees and FX plus the deposit; it excludes payroll funding. A deposit paid upfront must be credited against an included final invoice or refunded, not charged again as an expense.</p>
 
         <div className="mt-4 hidden overflow-x-auto rounded-lg border border-slate-800 sm:block">
           <table className="w-full min-w-[74rem] border-collapse text-left text-sm" data-comparison-table>
@@ -210,6 +188,23 @@ export default function EorCostCalculator({ config }: { config: EorCostCalculato
             <article key={vendor.id} className="rounded-lg border border-slate-800 bg-slate-900 p-4">
               <h3 className="font-bold text-white">{vendor.name}</h3>
               <p className="mt-3 text-sm leading-relaxed text-slate-300">{vendor.depositLabel}</p>
+              <div className="mt-4">
+                <NumberField id={`eor-${vendor.id}-deposit`} label="Total refundable security deposit" suffix="USD"
+                  value={estimates[vendor.id].refundableDeposit}
+                  onChange={(value) => {
+                    analytics.change('refundableDeposit', estimates[vendor.id].refundableDeposit, value, { vendor: vendor.id });
+                    setDepositOverrides((current) => ({ ...current, [vendor.id]: value }));
+                    setCopyStatus('');
+                  }} />
+                <p className="mt-2 text-sm text-slate-400">{depositOverrides[vendor.id] === undefined ? 'Modeled proxy; replace with your quoted total.' : 'Your quoted total overrides the proxy.'}</p>
+                <button type="button" className="mt-3 min-h-11 rounded-lg border border-slate-600 px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-800"
+                  onClick={() => {
+                    if (depositOverrides[vendor.id] === undefined) return;
+                    analytics.action('calculator_deposit_reset', { vendor: vendor.id });
+                    setDepositOverrides((current) => { const next = { ...current }; delete next[vendor.id]; return next; });
+                    setCopyStatus('');
+                  }}>Reset to deposit proxy</button>
+              </div>
             </article>
           ))}
         </div>

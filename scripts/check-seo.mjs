@@ -106,6 +106,7 @@ const sitemapResponse = await request('/sitemap.xml');
 assert.equal(sitemapResponse.status, 200);
 const sitemap = await sitemapResponse.text();
 const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, value]) => new URL(value));
+assert.equal(urls.length, 15, 'Keep exactly the existing 15 indexable pages');
 assert.equal(urls.length, new Set(urls.map(String)).size, 'Sitemap contains duplicate URLs');
 assert(!urls.some((url) => url.pathname.startsWith('/go/')), 'Measured redirect routes must stay out of the sitemap');
 assert(!urls.some((url) => url.pathname === '/llms.txt'), '/llms.txt must not change the indexable-page sitemap set');
@@ -148,7 +149,9 @@ for (const url of urls) {
   for (const [tag] of html.matchAll(/<a\b[^>]*href="https?:\/\/[^\"]+"[^>]*>/g)) {
     const outbound = attributes(tag);
     assert.equal(outbound.target, '_blank', `${url.pathname}: outbound link must open a new tab`);
-    assert.equal(outbound.rel, 'nofollow sponsored noopener noreferrer', `${url.pathname}: outbound link relationship tokens differ from policy`);
+    const rel = new Set((outbound.rel ?? '').split(/\s+/));
+    assert(rel.has('nofollow') && rel.has('noopener'), `${url.pathname}: outbound link must retain nofollow and noopener`);
+    assert([...rel].every((token) => ['nofollow', 'noopener', 'noreferrer', 'sponsored'].includes(token)), `${url.pathname}: unexpected outbound relationship token`);
   }
   if (comparisonPaths.includes(url.pathname)) {
     checkBreadcrumb(html, url.pathname);
@@ -170,7 +173,11 @@ for (const url of urls) {
     assert.match(html, /data-track="quick-verdict-jump"/, `${url.pathname}: quick verdict CTA tracking missing`);
     assert.equal([...html.matchAll(/data-track="affiliate-cta"/g)].length, 2, `${url.pathname}: both vendor CTAs need tracking`);
     assert.equal([...html.matchAll(/href="\/go\/(?:deel|rippling|remote|gusto|oyster)\?source=[^"]+"/g)].length, 2, `${url.pathname}: audited vendor CTAs must use measured redirect routes`);
-    assert.equal([...html.matchAll(/rel="sponsored nofollow noopener" data-track="affiliate-cta"/g)].length, 2, `${url.pathname}: measured CTA relationship tokens differ from policy`);
+    assert.equal([...html.matchAll(/rel="nofollow noopener" data-track="affiliate-cta"/g)].length, 2, `${url.pathname}: pre-approval CTA relationship tokens differ from policy`);
+    assert.match(html, /data-affiliate-disclosure="pre-approval"/, `${url.pathname}: pre-approval disclosure missing`);
+    assert.equal([...html.matchAll(/data-financial-summary="/g)].length, 2, `${url.pathname}: both vendors need separate cost, deposit and month-one outputs`);
+    assert(html.includes(`href="#${url.pathname.slice(1)}-interactive-tco"`), `${url.pathname}: Quick Verdict must jump directly to its calculator`);
+    assert(html.includes(`id="${url.pathname.slice(1)}-interactive-tco"`), `${url.pathname}: calculator jump target missing`);
     assert(html.includes(`data-comparison-root="${url.pathname}"`), `${url.pathname}: comparison analytics root missing`);
     assert.match(html, /data-comparison-analytics="cta,scroll-depth,table-interaction"/, `${url.pathname}: analytics hydration marker missing`);
     assert.match(html, /data-url-state-sync="loading"/, `${url.pathname}: calculator URL state marker missing`);
@@ -194,6 +201,10 @@ for (const url of urls) {
     assert.match(html, /data-cash-shock-callout/, `${url.pathname}: month-one cash shock callout missing`);
     assert.match(html, /data-outlay-delta/, `${url.pathname}: total-outlay delta summary missing`);
     assert.match(html, /data-stacked-tco-chart/, `${url.pathname}: stacked TCO chart missing`);
+    const chartTitles = [...html.matchAll(/<title id="([^"]+-chart-title)">([^<]+)<\/title>/g)];
+    assert.equal(chartTitles.length, 2, `${url.pathname}: screen and print charts need server-rendered accessible titles`);
+    assert.equal(new Set(chartTitles.map(([, id]) => id)).size, 2, `${url.pathname}: chart title IDs must be unique`);
+    assert(chartTitles.every(([, , text]) => text.includes('held refundable cash')), `${url.pathname}: chart title must describe refundable cash`);
     assert(plainText(html).includes('12 months') && plainText(html).includes('24 months'), `${url.pathname}: calculation horizon controls missing`);
     const application = jsonLd(html).find((data) => data['@type'] === 'WebApplication');
     assert(application, `${url.pathname}: audited calculator WebApplication schema missing`);
@@ -277,7 +288,9 @@ assert.match(eorCalculator, /data-comparison-table/, 'EOR calculator comparison 
 assert.match(eorCalculator, /data-comparison-root="\/eor-cost-calculator"/, 'EOR calculator analytics root missing');
 assert.match(eorCalculator, /data-comparison-analytics="cta,scroll-depth,table-interaction"/, 'EOR calculator analytics marker missing');
 assert.equal([...eorCalculator.matchAll(/href="\/go\/(?:deel|remote|oyster)\?source=eor-cost-calculator"/g)].length, 3, 'EOR calculator needs three measured vendor CTAs');
-assert.equal([...eorCalculator.matchAll(/rel="sponsored nofollow noopener" data-track="affiliate-cta"/g)].length, 3, 'EOR calculator measured CTA policy mismatch');
+assert.equal([...eorCalculator.matchAll(/rel="nofollow noopener" data-track="affiliate-cta"/g)].length, 3, 'EOR calculator pre-approval CTA policy mismatch');
+assert.match(eorCalculator, /data-affiliate-disclosure="pre-approval"/, 'EOR calculator pre-approval disclosure missing');
+assert.equal([...eorCalculator.matchAll(/data-financial-summary="/g)].length, 3, 'All EOR vendors need separated financial outputs');
 assert(plainText(eorCalculator).includes('Copy Slack summary'), 'EOR calculator Slack control missing');
 const eorApplication = jsonLd(eorCalculator).find((data) => data['@type'] === 'WebApplication');
 assert.equal(eorApplication?.name, 'StackEvalify EOR Cost Calculator', 'EOR calculator WebApplication schema missing');
