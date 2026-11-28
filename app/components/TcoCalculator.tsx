@@ -2,50 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import AuditTooltip from '@/app/components/AuditTooltip';
-import { trackAnalyticsEvent } from '@/lib/analytics';
-import type { TcoComparisonConfig, TcoHeadcountKey, TcoVendorConfig } from '@/lib/tco-configs';
-
-type WorkforceInputs = TcoComparisonConfig['defaultWorkforce'];
-
-type DurationMonths = 12 | 24;
-
-type VendorScenario = {
-  usPayrollPerEmployee: number;
-  eorPerEmployee: number;
-  contractorPerWorker: number;
-  corePlatformPerEmployee: number;
-  itManagementPerEmployee: number;
-  basePlatformFee: number;
-  implementationFee: number;
-  waiveImplementation: boolean;
-  fxSpreadPercent: number;
-  renewalUpliftPercent: number;
-  depositMonths: number;
-};
-
-type VendorEstimate = {
-  advertised12: number;
-  yearOne: number;
-  yearTwo: number;
-  total24: number;
-  delta24: number;
-  cashFlowDeposit: number;
-  peakCashRequirement: number;
-};
-
-type ChartEstimate = {
-  advertised: number;
-  hiddenOutlay: number;
-  totalCash: number;
-};
-
-type CfoCostBreakdown = {
-  advertisedBaseFee: number;
-  securityDeposit: number;
-  fxSpread: number;
-  additionalFees: number;
-  totalOutlay: number;
-};
+import { useCalculatorAnalytics } from '@/app/components/useCalculatorAnalytics';
+import CalculatorFinancialSummary from '@/app/components/CalculatorFinancialSummary';
+import CalculatorAssumptions from '@/app/components/CalculatorAssumptions';
+import { chartEstimate, cfoCostBreakdown, estimateVendor, monthOneCashRequired, type WorkforceInputs, type DurationMonths, type VendorScenario, type VendorEstimate, type CfoCostBreakdown } from '@/lib/tco-calculations';
+import type { TcoComparisonConfig, TcoVendorConfig } from '@/lib/tco-configs';
 
 type PinnedVendorSnapshot = {
   id: string;
@@ -266,36 +227,6 @@ function buildPublicShareableUrl(
 ) {
   return buildScenarioUrl(`https://stackevalify.com/${config.slug}`, config, workforce, vendorScenarios, durationMonths);
 }
-function chartEstimate(estimate: VendorEstimate, durationMonths: DurationMonths): ChartEstimate {
-  const advertised = estimate.advertised12 * (durationMonths / 12);
-  const serviceInvoice = durationMonths === 12 ? estimate.yearOne : estimate.total24;
-  const hiddenOutlay = Math.max(0, serviceInvoice - advertised) + estimate.cashFlowDeposit;
-  return { advertised, hiddenOutlay, totalCash: advertised + hiddenOutlay };
-}
-
-function cfoCostBreakdown(
-  workforce: WorkforceInputs,
-  scenario: VendorScenario,
-  estimate: VendorEstimate,
-  durationMonths: DurationMonths,
-): CfoCostBreakdown {
-  const advertisedBaseFee = estimate.advertised12 * (durationMonths / 12);
-  const serviceInvoice = durationMonths === 12 ? estimate.yearOne : estimate.total24;
-  const fxEligibleMonthly = (
-    workforce.eorEmployees * workforce.eorMonthlyGrossSalary
-    + workforce.contractors * workforce.contractorAverageMonthlyInvoice
-  );
-  const fxSpread = fxEligibleMonthly * (scenario.fxSpreadPercent / 100) * durationMonths;
-  const additionalFees = Math.max(0, serviceInvoice - advertisedBaseFee - fxSpread);
-
-  return {
-    advertisedBaseFee,
-    securityDeposit: estimate.cashFlowDeposit,
-    fxSpread,
-    additionalFees,
-    totalOutlay: serviceInvoice + estimate.cashFlowDeposit,
-  };
-}
 
 function csvCell(value: string | number) {
   return `"${String(value).replaceAll('"', '""')}"`;
@@ -303,77 +234,6 @@ function csvCell(value: string | number) {
 
 function csvMoney(value: number) {
   return value.toFixed(2);
-}
-function scopedHeadcount(workforce: WorkforceInputs, scopes: readonly TcoHeadcountKey[]) {
-  return scopes.reduce((total, scope) => total + workforce[scope], 0);
-}
-
-function estimateVendor(
-  workforce: WorkforceInputs,
-  vendor: TcoVendorConfig,
-  scenario: VendorScenario,
-): VendorEstimate {
-  const workerServiceMonthly = (
-    workforce.usEmployees * scenario.usPayrollPerEmployee
-    + workforce.eorEmployees * scenario.eorPerEmployee
-    + workforce.contractors * scenario.contractorPerWorker
-  );
-  const coreMonthly = scopedHeadcount(workforce, vendor.rates.corePlatformScopes) * scenario.corePlatformPerEmployee;
-  const itMonthly = scopedHeadcount(workforce, vendor.rates.itManagementScopes) * scenario.itManagementPerEmployee;
-  const recurringMonthly = workerServiceMonthly + coreMonthly + itMonthly;
-  const fxEligibleMonthly = (
-    workforce.eorEmployees * workforce.eorMonthlyGrossSalary
-    + workforce.contractors * workforce.contractorAverageMonthlyInvoice
-  );
-  const fxMonthly = fxEligibleMonthly * (scenario.fxSpreadPercent / 100);
-  const implementation = scenario.waiveImplementation ? 0 : scenario.implementationFee;
-  const advertised12 = recurringMonthly * 12;
-  const yearOne = (recurringMonthly + scenario.basePlatformFee + fxMonthly) * 12 + implementation;
-  const yearTwo = (
-    (recurringMonthly + scenario.basePlatformFee) * (1 + scenario.renewalUpliftPercent / 100)
-    + fxMonthly
-  ) * 12;
-  const total24 = yearOne + yearTwo;
-  const cashFlowDeposit = workforce.eorEmployees * workforce.eorMonthlyGrossSalary * scenario.depositMonths;
-
-  return {
-    advertised12,
-    yearOne,
-    yearTwo,
-    total24,
-    delta24: total24 - advertised12 * 2,
-    cashFlowDeposit,
-    peakCashRequirement: total24 + cashFlowDeposit,
-  };
-}
-
-function monthOneCashRequired(
-  workforce: WorkforceInputs,
-  vendor: TcoVendorConfig,
-  scenario: VendorScenario,
-  estimate: VendorEstimate,
-) {
-  const workerServiceMonthly = (
-    workforce.usEmployees * scenario.usPayrollPerEmployee
-    + workforce.eorEmployees * scenario.eorPerEmployee
-    + workforce.contractors * scenario.contractorPerWorker
-  );
-  const coreMonthly = scopedHeadcount(workforce, vendor.rates.corePlatformScopes) * scenario.corePlatformPerEmployee;
-  const itMonthly = scopedHeadcount(workforce, vendor.rates.itManagementScopes) * scenario.itManagementPerEmployee;
-  const fxEligibleMonthly = (
-    workforce.eorEmployees * workforce.eorMonthlyGrossSalary
-    + workforce.contractors * workforce.contractorAverageMonthlyInvoice
-  );
-  const fxMonthly = fxEligibleMonthly * (scenario.fxSpreadPercent / 100);
-  const implementation = scenario.waiveImplementation ? 0 : scenario.implementationFee;
-
-  return workerServiceMonthly
-    + coreMonthly
-    + itMonthly
-    + scenario.basePlatformFee
-    + fxMonthly
-    + implementation
-    + estimate.cashFlowDeposit;
 }
 
 function NumberField({
@@ -433,8 +293,8 @@ function StackedCostChart({
   return (
     <figure className="mt-6 min-h-[36rem] rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:min-h-[34rem] sm:p-6" data-stacked-tco-chart data-chart-cls-guard data-months={durationMonths}>
       <figcaption>
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-rose-300">Cash exposure chart · {durationMonths} months</p>
-        <h4 className="mt-2 text-lg font-bold text-white">Advertised base versus hidden outlay</h4>
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-rose-300">Gross cash before deposit settlement · {durationMonths} months</p>
+        <h4 className="mt-2 text-lg font-bold text-white">Service charges and held refundable cash</h4>
         <p className="mt-2 text-sm leading-relaxed text-slate-400">The warning segment combines deposits, FX, implementation, base-platform charges, add-ons, and renewal uplift not captured by the advertised recurring baseline.</p>
       </figcaption>
 
@@ -476,7 +336,7 @@ function StackedCostChart({
           <span><strong className="text-rose-200">Hidden Outlay: Deposits, FX &amp; Add-ons</strong><br />Cash beyond the advertised baseline, including refundable security cash.</span>
         </div>
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-slate-400">Chart totals include the refundable deposit as cash exposure. The service-invoice table below continues to report refundable deposits separately from vendor revenue.</p>
+      <p className="mt-3 text-xs leading-relaxed text-slate-400">Chart totals are gross cash before deposit settlement, including the held refundable deposit once. They are not net lifecycle cost or a peak cash balance. Projected service costs are shown separately.</p>
     </figure>
   );
 }
@@ -505,7 +365,8 @@ function CfoPrintReport({
     { label: 'Security Deposit / Reserve', key: 'securityDeposit' },
     { label: 'FX Spread', key: 'fxSpread' },
     { label: 'Additional Fees / Onboarding', key: 'additionalFees' },
-    { label: 'Total Outlay', key: 'totalOutlay' },
+    { label: 'Projected service cost (excluding deposit)', key: 'projectedCost' },
+    { label: 'Gross cash before deposit settlement', key: 'totalOutlay' },
   ];
 
   return (
@@ -533,6 +394,7 @@ function CfoPrintReport({
         <StackedCostChart config={config} estimates={estimates} durationMonths={durationMonths} />
         <section data-cfo-print-costs aria-labelledby={`${config.slug}-print-cost-table`}>
           <h2 id={`${config.slug}-print-cost-table`}>Detailed cost comparison</h2>
+          <p>{config.vendors.map((vendor) => `${vendor.name} Month-1 Cash Outlay: ${currency.format(monthOneCashRequired(workforce, vendor, vendorScenarios[vendor.id], estimates[vendor.id]))}`).join("; ")}</p>
           <table>
             <thead>
               <tr>
@@ -551,7 +413,7 @@ function CfoPrintReport({
               ))}
             </tbody>
           </table>
-          <p>Refundable deposits are included in Total Outlay as cash exposure, not vendor revenue.</p>
+          <p>Projected cost excludes refundable deposits. Gross cash before deposit settlement includes the deposit once and does not represent net lifecycle cost. Apply a deposit credit to the final invoice or refund the unused balance, without counting the invoice twice.</p>
         </section>
       </div>
 
@@ -571,6 +433,7 @@ function coverageWarnings(vendor: TcoVendorConfig, scenario: VendorScenario, wor
 }
 
 export default function TcoCalculator({ config }: { config: TcoComparisonConfig }) {
+  const analytics = useCalculatorAnalytics('tco', `/${config.slug}`);
   const [workforce, setWorkforce] = useState<WorkforceInputs>(config.defaultWorkforce);
   const [vendorScenarios, setVendorScenarios] = useState<Record<string, VendorScenario>>(() => initialVendorScenarios(config));
   const [durationMonths, setDurationMonths] = useState<DurationMonths>(24);
@@ -624,6 +487,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
   }, []);
 
   const updateWorkforce = (key: keyof WorkforceInputs, value: number) => {
+    analytics.change(key, workforce[key], value);
     setWorkforce((current) => ({ ...current, [key]: value }));
     setCopyStatus('');
     setShareStatus('');
@@ -632,6 +496,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
   };
 
   const updateVendor = <K extends keyof VendorScenario>(vendorId: string, key: K, value: VendorScenario[K]) => {
+    analytics.change(key, vendorScenarios[vendorId][key], value, { vendor: vendorId });
     setVendorScenarios((current) => ({
       ...current,
       [vendorId]: { ...current[vendorId], [key]: value },
@@ -640,18 +505,12 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
     setShareStatus('');
     setExportStatus('');
     setBaselineStatus('');
-    if (key === 'depositMonths' || key === 'fxSpreadPercent') {
-      trackAnalyticsEvent({
-        event: 'calculator_negotiation_change',
-        path: window.location.pathname,
-        vendor: vendorId,
-        lever: key,
-        value: typeof value === 'number' ? value : String(value),
-      });
-    }
+
   };
 
   const updateDuration = (months: DurationMonths) => {
+    if (months === durationMonths) return;
+    analytics.action('calculator_horizon_change', { months });
     setDurationMonths(months);
     setCopyStatus('');
     setShareStatus('');
@@ -660,6 +519,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
   };
 
   const applyTeamPreset = (preset: (typeof teamPresets)[number]) => {
+    if (workforce.usEmployees === preset.usEmployees && workforce.eorEmployees === preset.eorEmployees && durationMonths === preset.durationMonths) return;
     setWorkforce((current) => ({
       ...current,
       usEmployees: preset.usEmployees,
@@ -670,7 +530,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
     setShareStatus('');
     setExportStatus('');
     setBaselineStatus('');
-    trackAnalyticsEvent({ event: 'calculator_team_preset', path: window.location.pathname, preset: preset.id });
+    analytics.action('calculator_team_preset', { preset: preset.id });
   };
 
   const estimates = useMemo(() => Object.fromEntries(config.vendors.map((vendor) => [
@@ -681,12 +541,13 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
   const outlayComparison = config.vendors.map((vendor) => ({
     vendor,
     totalOutlay: cfoCostBreakdown(workforce, vendorScenarios[vendor.id], estimates[vendor.id], durationMonths).totalOutlay,
+    projectedCost: durationMonths === 12 ? estimates[vendor.id].yearOne : estimates[vendor.id].total24,
     monthOneCash: monthOneCashRequired(workforce, vendor, vendorScenarios[vendor.id], estimates[vendor.id]),
   }));
   const [firstOutlay, secondOutlay] = outlayComparison;
-  const lowerOutlay = firstOutlay.totalOutlay <= secondOutlay.totalOutlay ? firstOutlay : secondOutlay;
+  const lowerOutlay = firstOutlay.projectedCost <= secondOutlay.projectedCost ? firstOutlay : secondOutlay;
   const higherOutlay = lowerOutlay === firstOutlay ? secondOutlay : firstOutlay;
-  const outlayDelta = Math.abs(firstOutlay.totalOutlay - secondOutlay.totalOutlay);
+  const outlayDelta = Math.abs(firstOutlay.projectedCost - secondOutlay.projectedCost);
   const currentCombinedOutlay = outlayComparison.reduce((total, item) => total + item.totalOutlay, 0);
   const pinnedCombinedOutlay = pinnedBaseline?.vendors.reduce((total, vendor) => total + vendor.totalOutlay, 0) ?? 0;
   const pinnedOutlayDelta = currentCombinedOutlay - pinnedCombinedOutlay;
@@ -716,7 +577,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
       setBaselineStatus('Baseline pinned for this view. Session storage is unavailable.');
     }
     window.dispatchEvent(new Event(baselineChangeEvent));
-    trackAnalyticsEvent({ event: 'calculator_pin_baseline', path: window.location.pathname, months: durationMonths });
+    analytics.action('calculator_pin_baseline', { months: durationMonths });
   };
 
   const clearPinnedBaseline = () => {
@@ -728,7 +589,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
       // State still clears when browser storage is unavailable.
     }
     window.dispatchEvent(new Event(baselineChangeEvent));
-    trackAnalyticsEvent({ event: 'calculator_clear_baseline', path: window.location.pathname });
+    analytics.action('calculator_clear_baseline');
   };
 
   const copySlackSummary = async () => {
@@ -750,6 +611,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
     try {
       await navigator.clipboard.writeText(summary);
       setCopyStatus('Slack summary copied.');
+      analytics.action('calculator_copy', { format: 'slack', months: durationMonths });
     } catch {
       setCopyStatus('Copy failed. Select the figures from the table instead.');
     }
@@ -763,7 +625,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
       setShareStatus('Link Copied!');
       if (shareStatusTimer.current) clearTimeout(shareStatusTimer.current);
       shareStatusTimer.current = setTimeout(() => setShareStatus(''), 2000);
-      trackAnalyticsEvent({ event: 'calculator_share_link', path: window.location.pathname, months: durationMonths });
+      analytics.action('calculator_share_link', { months: durationMonths });
     } catch {
       setShareStatus('Link copy failed. Copy the browser address instead.');
     }
@@ -794,8 +656,12 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
       ['Security Deposit / Reserve', 'USD', csvMoney(vendorBreakdowns[firstVendor.id].securityDeposit), csvMoney(vendorBreakdowns[secondVendor.id].securityDeposit)],
       ['FX Spread', 'USD', csvMoney(vendorBreakdowns[firstVendor.id].fxSpread), csvMoney(vendorBreakdowns[secondVendor.id].fxSpread)],
       ['Additional Fees / Onboarding', 'USD', csvMoney(vendorBreakdowns[firstVendor.id].additionalFees), csvMoney(vendorBreakdowns[secondVendor.id].additionalFees)],
-      ['Total Outlay', 'USD', csvMoney(vendorBreakdowns[firstVendor.id].totalOutlay), csvMoney(vendorBreakdowns[secondVendor.id].totalOutlay)],
+      ['Projected service cost (excluding deposit)', 'USD', csvMoney(vendorBreakdowns[firstVendor.id].projectedCost), csvMoney(vendorBreakdowns[secondVendor.id].projectedCost)],
+      ['Month-1 Cash Outlay', 'USD', ...config.vendors.map((vendor) => csvMoney(monthOneCashRequired(workforce, vendor, vendorScenarios[vendor.id], estimates[vendor.id])))],
+      ['Gross cash before deposit settlement', 'USD', csvMoney(vendorBreakdowns[firstVendor.id].totalOutlay), csvMoney(vendorBreakdowns[secondVendor.id].totalOutlay)],
       [],
+      ['Settlement Note', 'Gross cash includes the deposit once. Credit it against an included final invoice or refund the unused balance; additional offboarding charges are outside the projection.', '', ''],
+      ['Last Verified (rate-card baseline)', config.sourceCheckedAt, '', ''],
       ['Source Note', 'Shareable Scenario URL', publicShareableUrl.toString(), ''],
       ['Methodology Note', 'Audited via StackEvalify.com — Independent B2B SaaS TCO Methodology', '', ''],
     ];
@@ -810,18 +676,19 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
     download.remove();
     window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
     setExportStatus('CFO CSV downloaded.');
-    trackAnalyticsEvent({ event: 'calculator_export_csv', path: window.location.pathname, months: durationMonths });
+    analytics.action('calculator_export_csv', { months: durationMonths });
   };
   const saveCfoPdf = () => {
     const url = buildShareableUrl(config, workforce, vendorScenarios, durationMonths);
     window.history.replaceState(window.history.state, '', url);
-    trackAnalyticsEvent({ event: 'calculator_export_pdf', path: window.location.pathname, months: durationMonths });
+    analytics.action('calculator_export_pdf', { months: durationMonths });
     window.print();
   };
   return (
-    <div className="mt-6 grid min-h-[120rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-6 sm:min-h-[96rem] lg:min-h-[88rem]" data-tco-calculator data-cls-guard data-tco-slug={config.slug} data-url-state-sync={urlStateReady ? 'ready' : 'loading'} aria-busy={!urlStateReady}>
+    <div id={`${config.slug}-interactive-tco`} tabIndex={-1} className="mt-6 grid min-h-[120rem] min-w-0 scroll-mt-40 grid-cols-[minmax(0,1fr)] gap-6 sm:min-h-[96rem] lg:min-h-[88rem]" data-tco-calculator data-cls-guard data-tco-slug={config.slug} data-url-state-sync={urlStateReady ? 'ready' : 'loading'} aria-busy={!urlStateReady}>
+      <CalculatorAssumptions sourceCheckedAt={config.sourceCheckedAt} sources={config.sources} />
       <aside className="rounded-xl border border-amber-400/25 bg-amber-400/5 p-5 text-sm leading-relaxed text-amber-100">
-        <strong>Audit baseline:</strong> Public list prices and disclosed model assumptions are editable below. The 24-month invoice excludes wages, employer taxes, benefits, statutory severance, and country-specific pass-through costs. Refundable deposits are shown separately from vendor revenue.
+        <strong>Audit baseline:</strong> Public list prices and disclosed model assumptions are editable below. Projected 12–24 Month Cost excludes wages, employer taxes, benefits, statutory severance, and country-specific pass-through costs. Refundable deposits are shown separately from vendor revenue.
       </aside>
 
       <aside
@@ -876,14 +743,14 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
             Negotiation Levers: Deposit &amp; FX Overrides
           </summary>
           <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            Model the terms Sales puts into the order form. These overrides change cash exposure only; the audited vendor defaults remain unchanged.
+            Model the terms Sales puts into the order form. FX overrides change projected service cost; deposit overrides change cash exposure only. Reference scenario values remain available for comparison.
           </p>
           <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2">
             {config.vendors.map((vendor) => {
               const scenario = vendorScenarios[vendor.id];
               const defaultDeposit = vendor.cashFlowDeposit.monthsOfEorGrossSalary;
               const depositChoices = [
-                { id: 'default', label: `Vendor default (${defaultDeposit} mo)`, value: defaultDeposit },
+                { id: 'default', label: `Model baseline (${defaultDeposit} mo)`, value: defaultDeposit },
                 { id: 'one-month', label: '1 month deposit', value: 1 },
                 { id: 'waived', label: '0 months · waived', value: 0 },
               ] as const;
@@ -953,11 +820,11 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
                     <div className="flex justify-between text-xs font-semibold text-slate-300" aria-hidden="true"><span>0.0%</span><span>3.5%</span></div>
                     <button
                       type="button"
-                      aria-label={`Reset ${vendor.name} FX spread to vendor default ${vendor.rates.fxSpreadPercent} percent`}
+                      aria-label={`Reset ${vendor.name} FX spread to model baseline ${vendor.rates.fxSpreadPercent} percent`}
                       onClick={() => updateVendor(vendor.id, 'fxSpreadPercent', vendor.rates.fxSpreadPercent)}
                       className="mt-3 min-h-11 rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-100 transition-colors hover:border-cyan-300 hover:text-white focus:outline-none focus:ring-2 focus:ring-cyan-300"
                     >
-                      Reset FX to default ({vendor.rates.fxSpreadPercent.toFixed(1)}%)
+                      Reset FX to model baseline ({vendor.rates.fxSpreadPercent.toFixed(1)}%)
                     </button>
                   </div>
                 </fieldset>
@@ -1049,6 +916,15 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
           {baselineStatus && <p className="text-cyan-200">{baselineStatus}</p>}
         </div>
 
+        <div className="mt-5 grid min-w-0 gap-4 lg:grid-cols-2">
+          {config.vendors.map((vendor) => (
+            <CalculatorFinancialSummary key={vendor.id} vendor={vendor.name} months={durationMonths}
+              projectedCost={durationMonths === 12 ? estimates[vendor.id].yearOne : estimates[vendor.id].total24}
+              refundableDeposit={estimates[vendor.id].cashFlowDeposit}
+              monthOneCash={monthOneCashRequired(workforce, vendor, vendorScenarios[vendor.id], estimates[vendor.id])} />
+          ))}
+        </div>
+
         <section
           className="mt-4 min-h-[14rem] rounded-xl border border-cyan-300/25 bg-cyan-300/5 p-5"
           data-pinned-baseline
@@ -1071,8 +947,8 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
                   </p>
                   <p className="mt-2 text-lg font-black text-white" data-baseline-delta>
                     {pinnedOutlayDelta === 0
-                      ? 'The current combined outlay matches the pinned baseline.'
-                      : `The current combined outlay is ${currency.format(Math.abs(pinnedOutlayDelta))} ${pinnedOutlayDelta < 0 ? 'cheaper' : 'more expensive'} than the pinned baseline.`}
+                      ? 'The current combined gross cash exposure matches the pinned baseline.'
+                      : `The current combined gross cash exposure is ${currency.format(Math.abs(pinnedOutlayDelta))} ${pinnedOutlayDelta < 0 ? 'lower' : 'higher'} than the pinned baseline.`}
                   </p>
                 </div>
                 <button type="button" onClick={clearPinnedBaseline} data-clear-baseline className="min-h-11 shrink-0 rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm font-bold text-slate-100 transition-colors hover:border-rose-300 hover:text-white focus:outline-none focus:ring-2 focus:ring-rose-300">
@@ -1086,7 +962,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
                   return (
                     <article key={snapshot.id} className="min-w-0 rounded-lg border border-slate-700 bg-slate-950/80 p-4">
                       <h4 className="font-bold text-white">{snapshot.name}</h4>
-                      <p className="mt-1 text-sm text-slate-300">Pinned outlay: <strong className="text-white">{currency.format(snapshot.totalOutlay)}</strong></p>
+                      <p className="mt-1 text-sm text-slate-300">Pinned gross cash exposure: <strong className="text-white">{currency.format(snapshot.totalOutlay)}</strong></p>
                       <p className="mt-1 text-sm text-slate-300">Deposit {snapshot.depositMonths} mo · FX {snapshot.fxSpreadPercent.toFixed(1)}%</p>
                       <p className={`mt-2 text-sm font-bold ${vendorDelta <= 0 ? 'text-emerald-300' : 'text-amber-200'}`}>
                         Current: {vendorDelta === 0 ? 'no change' : `${currency.format(Math.abs(vendorDelta))} ${vendorDelta < 0 ? 'lower' : 'higher'}`}
@@ -1107,21 +983,21 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
 
         <aside className="mt-5 rounded-xl border border-amber-300/30 bg-gradient-to-br from-amber-300/10 via-slate-900 to-blue-400/10 p-5" data-cash-shock-callout aria-label={`${durationMonths}-month cost delta and month-one cash requirement`}>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <p className="text-sm font-bold uppercase tracking-[0.16em] text-amber-200">{durationMonths}-month delta &amp; Month-1 Upfront Cash</p>
+            <p className="text-sm font-bold uppercase tracking-[0.16em] text-amber-200">{durationMonths}-month delta &amp; Month-1 Cash Outlay</p>
             <AuditTooltip
-              term="Month-1 Upfront Cash"
+              term="Month-1 Cash Outlay"
               definition="Month-1 upfront cash combines the first billing cycle with implementation charges and any refundable deposit or reserve. It measures liquidity required at launch, not just recognized expense."
             />
           </div>
           <p className="mt-3 text-lg font-bold leading-snug text-white" data-outlay-delta>
             {outlayDelta === 0
-              ? `${firstOutlay.vendor.name} and ${secondOutlay.vendor.name} tie at ${currency.format(firstOutlay.totalOutlay)} total outlay.`
-              : `${lowerOutlay.vendor.name} is ${currency.format(outlayDelta)} lower than ${higherOutlay.vendor.name} in total outlay.`}
+              ? `${firstOutlay.vendor.name} and ${secondOutlay.vendor.name} tie at ${currency.format(firstOutlay.projectedCost)} projected cost.`
+              : `${lowerOutlay.vendor.name} is ${currency.format(outlayDelta)} lower than ${higherOutlay.vendor.name} in projected service cost.`}
           </p>
           <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
             {outlayComparison.map(({ vendor, monthOneCash }) => (
               <div key={vendor.id} className="min-w-0 rounded-lg border border-slate-700 bg-slate-950/70 p-4">
-                <p className="text-sm font-semibold text-slate-300">{vendor.name} month-1 upfront cash</p>
+                <p className="text-sm font-semibold text-slate-300">{vendor.name} Month-1 Cash Outlay</p>
                 <p className="mt-1 break-words text-2xl font-black text-white">{currency.format(monthOneCash)}</p>
               </div>
             ))}
@@ -1142,7 +1018,7 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
                 <th scope="col" className="p-4">Service invoice · 24 months</th>
                 <th scope="col" className="p-4">Delta vs list</th>
                 <th scope="col" className="p-4">Cash-flow deposit</th>
-                <th scope="col" className="p-4">Peak 24-month cash need</th>
+                <th scope="col" className="p-4">Gross 24-month cash before settlement</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-slate-300">
@@ -1178,13 +1054,13 @@ export default function TcoCalculator({ config }: { config: TcoComparisonConfig 
                   <div className="flex justify-between gap-4 border-t border-slate-800 pt-2 font-bold text-white"><dt>Service invoice · 24 mo</dt><dd>{currency.format(estimate.total24)}</dd></div>
                   <div className="flex justify-between gap-4 text-amber-200"><dt>Delta vs list</dt><dd>{currency.format(estimate.delta24)}</dd></div>
                   <div className="flex justify-between gap-4 text-blue-200"><dt>Refundable deposit</dt><dd>{currency.format(estimate.cashFlowDeposit)}</dd></div>
-                  <div className="flex justify-between gap-4 font-bold text-white"><dt>Peak cash need</dt><dd>{currency.format(estimate.peakCashRequirement)}</dd></div>
+                  <div className="flex justify-between gap-4 font-bold text-white"><dt>Gross cash before settlement</dt><dd>{currency.format(estimate.peakCashRequirement)}</dd></div>
                 </dl>
               </article>
             );
           })}
         </div>
-        <p className="mt-4 text-xs leading-relaxed text-slate-400">Cash-flow deposits are excluded from the 24-month service invoice because they are modeled as refundable. Peak cash need adds the deposit to the service invoice without treating it as vendor revenue.</p>
+        <p className="mt-4 text-xs leading-relaxed text-slate-400">Projected costs exclude refundable deposits. Gross cash before settlement adds the held deposit once; it is neither a peak balance nor net lifecycle cost. At termination, apply the deposit against an included final invoice or return the unused balance. Do not add the same final invoice twice; additional offboarding costs must be budgeted separately.</p>
       </section>
 
       <CfoPrintReport

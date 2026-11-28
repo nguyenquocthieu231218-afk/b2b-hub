@@ -79,9 +79,9 @@ const comparisonCro: Record<string, ComparisonCro> = {
     chooseA: 'Use Deel as the budget baseline only when EOR plus contractor headcount is greater than zero and the purchase is limited to named worker services by country. Price every worker type for 12 and 24 months before approval.',
     chooseB: 'Use Rippling as the budget baseline only when US payroll headcount is greater than zero and the required scope includes HRIS plus at least one payroll, IT, or spend module. Require every module, base fee, minimum, implementation charge, and renewal term on the order form.',
     verdictBullets: [
-      'Do not approve a $25,000 annual purchase from public pricing. Require the same worker population, countries, modules, and contract term in both signed quotes.',
-      'Use Deel only when international EOR or contractor services are in scope; calculate each worker type by country and add FX, implementation, and employment exit costs separately.',
-      'Use Rippling only when US payroll plus HRIS and at least one additional IT or spend module are in scope; reject a quote that does not itemize the base fee, required modules, implementation, minimums, and year-two uplift.',
+      "Shortlist Deel for international EOR and contractor services; verify the quoted scope country by country.",
+      "Shortlist Rippling when a unified HR, payroll and IT stack fits your team; itemize every required module and base fee.",
+      "Compare the same workforce over 12–24 months. Separate service cost, refundable deposits and month-one cash.",
     ],
     tableAnchor: 'pricing-model',
     faq: {
@@ -93,9 +93,9 @@ const comparisonCro: Record<string, ComparisonCro> = {
     chooseA: 'Approve Deel only after the order form names the employing entity in every country and fixes the deposit basis, invoice currency, payment method, and FX timing for the actual worker population.',
     chooseB: 'Approve Remote only after the order form names the employing entity in every country and fixes the reserve requirement or waiver, invoice currency, annual commitment, and FX method for the actual worker population.',
     verdictBullets: [
-      'Do not approve on entity-network slogans. Remote says its EOR entities are 100% owned; Deel says it owns 250+ entities. Require the legal employer name and registration number for every hiring country.',
-      'Compare FX on identical invoice and payment currencies. Deel locks a banking-partner forward rate when an invoice is funded; Remote fixes its own FX rate for each monthly billing cycle. Neither publishes one universal spread.',
-      'Budget refundable cash separately from software fees. Deel says its standard EOR deposit is 1–1.5 times monthly charges; Remote Help says the standard reserve is typically one month of total cost of employment, while its pricing FAQ says reserves apply only in some cases. The signed reserve schedule controls.',
+      "Shortlist Deel for EOR plus contractor workflows; confirm the employing entity in each hiring country.",
+      "Shortlist Remote for an EOR-led purchase; verify country coverage, annual commitment and the reserve or waiver.",
+      "Neither headline fee settles the decision. Compare signed fees, FX and refundable cash on the same workforce.",
     ],
     tableAnchor: 'pricing-model',
     faq: {
@@ -107,9 +107,9 @@ const comparisonCro: Record<string, ComparisonCro> = {
     chooseA: 'Approve Deel only after the quote fixes the EOR fee, invoice and funding currencies, forward-rate timing, payment-method fees, and the refundable deposit for every country.',
     chooseB: 'Approve Oyster annual only when the negotiated per-seat discount exceeds the value of flexibility you lose by prepaying a non-refundable year and the forecast can keep each seat occupied or backfilled.',
     verdictBullets: [
-      'Do not call Oyster annual cheaper until the order form states the monthly-equivalent annual seat price. Oyster publishes $699 monthly and says annual is discounted, but it does not publish one universal annual rate.',
-      'Treat annual prepayment as utilization risk: Oyster annual is paid upfront and non-refundable, although an empty seat can be reused for a backfill. Compare the discount with expected vacant-seat months.',
-      'Keep FX and deposits outside the headline subscription comparison. Deel locks a banking-partner forward rate when the invoice is funded; Oyster charges conversion only when payment and contract currencies differ, and both vendors require refundable EOR security cash under their stated terms.',
+      "Shortlist Deel when its EOR and contractor scope matches your workforce; confirm FX and deposit terms.",
+      "Consider Oyster annual only when its negotiated discount covers prepayment and vacant-seat risk.",
+      "Compare signed seat prices and utilization. Keep refundable deposits separate from projected service costs.",
     ],
     tableAnchor: 'pricing-model',
     faq: {
@@ -211,9 +211,9 @@ const comparisonCro: Record<string, ComparisonCro> = {
     chooseA: 'Approve Rippling only when the order form itemizes the platform base fee, per-employee platform charge, every payroll or HR module, implementation, minimums, and renewal pricing for the same employee population.',
     chooseB: 'Approve Gusto Simple when one-state US payroll is the actual scope and $49 per month plus $6 per paid person covers the workflow without Plus, Premium, or paid add-ons.',
     verdictBullets: [
-      'For a one-state US payroll baseline, Gusto Simple publishes $49 per month plus $6 per paid person and allows month-to-month cancellation. Add every paid option before comparing it with a quote.',
-      'Rippling publishes only a starting point: $8 per employee per month plus a monthly base fee; its small-business page lists a $40 base. Require the quote to separate platform, payroll, HR, IT, implementation, support, and renewal lines.',
-      'Reject a savings claim that compares Gusto Simple with an unscoped Rippling starting price. Price the same active employees, paid contractors, states, payroll features, implementation period, and 24-month renewal case.',
+      "Shortlist Gusto Simple for a one-state US payroll baseline; add the paid options your team actually needs.",
+      "Shortlist Rippling for a broader HR, payroll and IT workflow; require an itemized quote for every module.",
+      "Compare identical employees, paid contractors and states over 12–24 months, including setup and renewal terms.",
     ],
     tableAnchor: 'pricing-model',
     faq: {

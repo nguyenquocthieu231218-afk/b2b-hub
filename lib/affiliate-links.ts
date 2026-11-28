@@ -84,6 +84,11 @@ export function getMeasuredAffiliateLink(key?: string): AffiliateLink | undefine
   return isMeasuredAffiliateVendor(key) ? affiliateLinks[key] : undefined;
 }
 
+// Approval is controlled per vendor in the registry, never inferred from /go/.
+export function getAffiliateLinkRel(key?: string) {
+  return getAffiliateLink(key)?.isPartnerActive ? 'nofollow sponsored noopener' : 'nofollow noopener';
+}
+
 export function getAffiliateCtaHref(key: string | undefined, sourcePath: string, useMeasuredRedirect: boolean) {
   const link = getAffiliateLink(key);
   if (!link) return undefined;
