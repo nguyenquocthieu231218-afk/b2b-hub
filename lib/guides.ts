@@ -14,6 +14,12 @@ export const guides = [
     description: 'Compare the full first-year cost of SaaS seats, usage, onboarding, integrations, and exit work with a transparent cost worksheet.',
     stage: 'Budget and buy',
   },
+  {
+    title: 'Linear vs Jira TCO for 15-Person Engineering Teams (2026)',
+    href: '/guides/linear-vs-jira-tco',
+    description: 'Compare 12-month cash outlay, SAML SSO gating, and automation limits for 15 engineering seats on Linear and Jira.',
+    stage: 'Budget and buy',
+  },
 ] as const;
 
 export type BuyingGuide = (typeof guides)[number];
