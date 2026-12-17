@@ -20,6 +20,12 @@ export const guides = [
     description: 'Compare 12-month cash outlay, SAML SSO gating, and automation limits for 15 engineering seats on Linear and Jira.',
     stage: 'Budget and buy',
   },
+  {
+    title: 'Salesforce Agentforce vs. Microsoft Dynamics 365 Sales: 2026 Seat + AI Credit TCO',
+    href: '/guides/salesforce-agentforce-vs-dynamics-365-tco',
+    description: 'Compare 12-month base-price subtotals, Flex Credits vs. Copilot Credits, and seat crossover points across 10, 25, and 100 seats for US and UK buyers.',
+    stage: 'Budget and buy',
+  },
 ] as const;
 
 export type BuyingGuide = (typeof guides)[number];
