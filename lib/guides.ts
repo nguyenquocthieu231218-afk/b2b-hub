@@ -26,6 +26,12 @@ export const guides = [
     description: 'Compare 12-month base-price subtotals, Flex Credits vs. Copilot Credits, and seat crossover points across 10, 25, and 100 seats for US and UK buyers.',
     stage: 'Budget and buy',
   },
+  {
+    title: 'Datadog vs. New Relic (2026 Observability TCO: Host vs. GB Ingest)',
+    href: '/guides/datadog-vs-new-relic-tco',
+    description: 'Modeling Datadog stacked per-host pricing vs. New Relic unified per-GB ingest and Full Platform seats across small, mid, and scale workloads.',
+    stage: 'Budget and buy',
+  },
 ] as const;
 
 export type BuyingGuide = (typeof guides)[number];
