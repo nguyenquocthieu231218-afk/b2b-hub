@@ -1,0 +1,309 @@
+import datetime
+import json
+import os
+import re
+import sys
+from urllib.parse import quote_plus
+from flask import Flask, jsonify, render_template_string, request
+import requests
+
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) StackEvalifyApp/1.0"
+    )
+}
+
+OUTPUT_DIR = "sop_briefs"
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+
+def fetch_official_page(url: str, max_chars: int = 12000) -> str:
+  """Lấy nội dung Markdown sạch từ trang chính thức qua Jina Reader."""
+  url = url.strip()
+  if not url:
+    return ""
+  jina_url = f"https://r.jina.ai/{url}"
+  try:
+    resp = requests.get(jina_url, headers=HEADERS, timeout=25)
+    resp.raise_for_status()
+    text = re.sub(r"\n{3,}", "\n\n", resp.text.strip())
+    return text[:max_chars]
+  except Exception as exc:
+    return f"[FETCH_ERROR] {url} -> {exc}"
+
+
+def fetch_reddit_threads(
+    query: str, limit_threads: int = 3, limit_comments: int = 8
+) -> list[dict]:
+  """Quét thread và top comments trên Reddit qua JSON endpoint."""
+  query = query.strip()
+  if not query:
+    return []
+  search_url = f"https://www.reddit.com/search.json?q={quote_plus(query)}&sort=relevance&t=year&limit={limit_threads}"
+  threads = []
+  try:
+    resp = requests.get(search_url, headers=HEADERS, timeout=20)
+    resp.raise_for_status()
+    posts = resp.json().get("data", {}).get("children", [])
+
+    for post in posts:
+      p = post.get("data", {})
+      permalink = p.get("permalink", "")
+      created_utc = p.get("created_utc", 0)
+      date_str = (
+          datetime.datetime.fromtimestamp(
+              created_utc, tz=datetime.timezone.utc
+          ).strftime("%Y-%m-%d")
+          if created_utc
+          else "unknown"
+      )
+
+      comments = []
+      if permalink:
+        c_url = f"https://www.reddit.com{permalink}.json?limit={limit_comments}"
+        try:
+          c_resp = requests.get(c_url, headers=HEADERS, timeout=15)
+          if c_resp.status_code == 200:
+            c_data = c_resp.json()
+            if isinstance(c_data, list) and len(c_data) > 1:
+              for item in c_data[1].get("data", {}).get("children", []):
+                body = item.get("data", {}).get("body", "")
+                if body and body not in ("[deleted]", "[removed]"):
+                  comments.append(body[:600].replace("\n", " ").strip())
+        except Exception:
+          pass
+
+      threads.append({
+          "title": p.get("title", "").strip(),
+          "url": f"https://www.reddit.com{permalink}",
+          "date": date_str,
+          "selftext": p.get("selftext", "")[:1500].strip(),
+          "comments": comments[:limit_comments],
+      })
+  except Exception as exc:
+    threads.append({"error": str(exc)})
+  return threads
+
+
+def generate_sop_brief(payload: dict) -> tuple[str, str]:
+  """Tạo nội dung Brief chuẩn Mục 3 CONTENT_SOP v2.2 và lưu ra file."""
+  today = datetime.date.today().isoformat()
+  mode = payload.get("mode", "WEB_CHAT").strip() or "WEB_CHAT"
+  topic = payload.get("topic", "").strip()
+  market = payload.get("market", "both").strip() or "both"
+  buyer_decision = payload.get("buyer_decision", "").strip()
+  target_path = payload.get("target_path", "").strip()
+  official_urls = payload.get("official_urls", [])
+  reddit_query = payload.get("reddit_query", "").strip()
+  optional_notes = payload.get("optional_notes", "").strip()
+
+  lines = [
+      f"MODE: {mode}",
+      f"TOPIC / PRIMARY QUERY: {topic}",
+      f"AUDIENCE + MARKET: {market}",
+      f"BUYER DECISION: {buyer_decision}",
+      f"TARGET PATH / PILLAR / CALCULATOR: {target_path}",
+      "RAW SOURCES:",
+      "",
+  ]
+
+  for idx, item in enumerate(official_urls, start=1):
+    name = (item.get("name") or f"Source {idx}").strip()
+    url = (item.get("url") or "").strip()
+    if not url:
+      continue
+    content = fetch_official_page(url)
+    lines.append(
+        f"--- SOURCE {idx}: {name} | URL: {url} | ACCESSED: {today} ---"
+    )
+    lines.append(content)
+    lines.append("")
+
+  if reddit_query:
+    threads = fetch_reddit_threads(reddit_query)
+    lines.append(
+        "--- REDDIT ANECDOTAL SOURCES (Query:"
+        f" '{reddit_query}' | Accessed: {today}) ---"
+    )
+    for t in threads:
+      if "error" in t:
+        lines.append(f"[REDDIT_ERROR] {t['error']}")
+        continue
+      lines.append(f"Thread: {t['title']} | URL: {t['url']} | Date: {t['date']}")
+      if t["selftext"]:
+        lines.append(f"Post Excerpt: {t['selftext']}")
+      for c_idx, c in enumerate(t["comments"], start=1):
+        lines.append(f"  - Comment {c_idx}: {c}")
+      lines.append("")
+
+  if optional_notes:
+    lines.append(f"OPTIONAL: {optional_notes}")
+
+  brief_text = "\n".join(lines).strip() + "\n"
+  slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", topic.lower()).strip("-")[:50] or (
+      "brief"
+  )
+  filename = f"{today}_{slug}.txt"
+  filepath = os.path.join(OUTPUT_DIR, filename)
+  with open(filepath, "w", encoding="utf-8") as f:
+    f.write(brief_text)
+
+  return brief_text, filepath
+
+
+# --- GIAO DIỆN WEB LOCAL NHANH GỌN ---
+HTML_TEMPLATE = """
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>StackEvalify SOP v2.2 Harvester App</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 980px; margin: 24px auto; padding: 0 16px; background: #0f172a; color: #e2e8f0; }
+    h1 { font-size: 22px; margin-bottom: 16px; color: #38bdf8; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    label { display: block; font-size: 13px; margin-top: 10px; color: #94a3b8; }
+    input, textarea, select { width: 100%; box-sizing: border-box; padding: 8px 10px; margin-top: 4px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; }
+    button { margin-top: 16px; padding: 10px 18px; border: none; border-radius: 6px; background: #0284c7; color: white; font-weight: 600; cursor: pointer; }
+    button:hover { background: #0369a1; }
+    pre { margin-top: 18px; padding: 14px; border-radius: 8px; background: #020617; border: 1px solid #1e293b; white-space: pre-wrap; max-height: 460px; overflow: auto; font-size: 12px; }
+    .meta { margin-top: 10px; font-size: 13px; color: #4ade80; }
+  </style>
+</head>
+<body>
+  <h1>StackEvalify — CONTENT_SOP v2.2 Brief Generator</h1>
+  <form id="briefForm">
+    <div class="grid">
+      <div>
+        <label>MODE</label>
+        <select name="mode">
+          <option value="WEB_CHAT" selected>WEB_CHAT</option>
+          <option value="REPO_AGENT">REPO_AGENT</option>
+        </select>
+      </div>
+      <div>
+        <label>AUDIENCE + MARKET</label>
+        <select name="market">
+          <option value="both" selected>both (US + UK)</option>
+          <option value="US">US</option>
+          <option value="UK">UK</option>
+        </select>
+      </div>
+    </div>
+
+    <label>TOPIC / PRIMARY QUERY</label>
+    <input name="topic" value="Linear vs Jira TCO for 15-person engineering teams" required />
+
+    <label>BUYER DECISION</label>
+    <input name="buyer_decision" value="Compare 12-month cash outlay, admin overhead, and hidden add-ons before choosing Linear or Jira." />
+
+    <label>TARGET PATH / PILLAR / CALCULATOR</label>
+    <input name="target_path" value="/guides/linear-vs-jira-tco" />
+
+    <div class="grid">
+      <div>
+        <label>Official URL 1 (Name | URL)</label>
+        <input name="url1" value="Linear Pricing | https://linear.app/pricing" />
+      </div>
+      <div>
+        <label>Official URL 2 (Name | URL)</label>
+        <input name="url2" value="Jira Pricing | https://www.atlassian.com/software/jira/pricing" />
+      </div>
+    </div>
+
+    <label>Reddit Query (để trống nếu không cần)</label>
+    <input name="reddit_query" value="Linear vs Jira pricing hidden costs" />
+
+    <label>OPTIONAL (giả định ngân sách, quote, affiliate...)</label>
+    <textarea name="optional_notes" rows="2">15 seats (3 admins, 12 members), 12-month horizon, check SSO/SAML gating and monthly vs annual prepayment.</textarea>
+
+    <button type="submit">Thu thập & Tạo Brief SOP v2.2</button>
+  </form>
+
+  <div class="meta" id="status"></div>
+  <pre id="output">Kết quả Brief sẽ hiển thị tại đây...</pre>
+
+  <script>
+    const form = document.getElementById("briefForm");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const parseUrl = (val) => {
+        if (!val.includes("|")) return { name: "Official Source", url: val.trim() };
+        const [name, url] = val.split("|");
+        return { name: name.trim(), url: url.trim() };
+      };
+      const payload = {
+        mode: fd.get("mode"),
+        market: fd.get("market"),
+        topic: fd.get("topic"),
+        buyer_decision: fd.get("buyer_decision"),
+        target_path: fd.get("target_path"),
+        official_urls: [parseUrl(fd.get("url1")), parseUrl(fd.get("url2"))].filter(x => x.url),
+        reddit_query: fd.get("reddit_query"),
+        optional_notes: fd.get("optional_notes")
+      };
+      document.getElementById("status").textContent = "Đang cào dữ liệu nguồn và đóng gói Brief...";
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      document.getElementById("status").textContent = "Đã lưu file: " + data.filepath;
+      document.getElementById("output").textContent = data.brief;
+    });
+  </script>
+</body>
+</html>
+"""
+
+app = Flask(__name__)
+
+
+@app.get("/")
+def index():
+  return render_template_string(HTML_TEMPLATE)
+
+
+@app.post("/api/generate")
+def api_generate():
+  data = request.get_json(force=True) or {}
+  brief_text, filepath = generate_sop_brief(data)
+  return jsonify({"brief": brief_text, "filepath": filepath})
+
+
+def run_cli_demo():
+  sample = {
+      "mode": "WEB_CHAT",
+      "topic": "Linear vs Jira TCO for 15-person engineering teams",
+      "market": "both",
+      "buyer_decision": (
+          "Compare 12-month cash outlay, admin overhead, and hidden add-ons"
+          " before choosing Linear or Jira."
+      ),
+      "target_path": "/guides/linear-vs-jira-tco",
+      "official_urls": [
+          {"name": "Linear Pricing", "url": "https://linear.app/pricing"},
+          {
+              "name": "Jira Pricing",
+              "url": "https://www.atlassian.com/software/jira/pricing",
+          },
+      ],
+      "reddit_query": "Linear vs Jira pricing hidden costs",
+      "optional_notes": (
+          "15 seats (3 admins, 12 members), 12-month horizon, check SSO/SAML"
+          " gating."
+      ),
+  }
+  brief_text, filepath = generate_sop_brief(sample)
+  print(f"Saved: {filepath}")
+  print(brief_text[:1500])
+
+
+if __name__ == "__main__":
+  if "--cli" in sys.argv:
+    run_cli_demo()
+  else:
+    print("Running at http://127.0.0.1:5050")
+    app.run(host="127.0.0.1", port=5050, debug=False)
