@@ -32,6 +32,12 @@ export const guides = [
     description: 'Modeling Datadog stacked per-host pricing vs. New Relic unified per-GB ingest and Full Platform seats across small, mid, and scale workloads.',
     stage: 'Budget and buy',
   },
+  {
+    title: 'Zapier vs. Make TCO (2026): Tasks, Credits, and Overage Traps',
+    href: '/guides/zapier-vs-make-tco',
+    description: 'Compare 12-month modeled costs for Zapier tasks and Make credits using official rates, overage multipliers, and an interactive calculator.',
+    stage: 'Budget and buy',
+  },
 ] as const;
 
 export type BuyingGuide = (typeof guides)[number];
